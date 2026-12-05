@@ -7,6 +7,15 @@ updates:
     groups:
       cargo-deps:
         patterns: ["*"]
+    # The legacy digest hashes are pinned to the digest-0.10 generation:
+    # rsa 0.9 (the key transport OSCI 1.2 mandates) bounds its signature
+    # keys on it, and the 0.11-generation sha1/sha3/ripemd cannot satisfy
+    # those bounds (see the comment in crates/osci-crypto/Cargo.toml).
+    # Re-allow these when the stack migrates to rsa 0.10.
+    ignore:
+      - dependency-name: "sha1"
+      - dependency-name: "sha3"
+      - dependency-name: "ripemd"
   - package-ecosystem: cargo
     directory: /fuzz
     schedule:
