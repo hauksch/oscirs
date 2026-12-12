@@ -132,9 +132,9 @@ impl Certificate {
         }
     }
 
-    pub fn rsa_public_key(&self) -> Result<rsa::RsaPublicKey, CryptoError> {
+    pub fn rsa_public_key(&self) -> Result<rsa::PublicKey, CryptoError> {
         use rsa::pkcs8::DecodePublicKey;
-        rsa::RsaPublicKey::from_public_key_der(self.spki_der())
+        rsa::PublicKey::from_public_key_der(self.spki_der())
             .map_err(|e| CryptoError::Certificate(format!("rsa key: {e}")))
     }
 

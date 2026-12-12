@@ -314,7 +314,7 @@ fn session_key_wrap_unwrap_roundtrips() {
         let end = dump[start..].find("-----END PRIVATE KEY-----").unwrap()
             + start
             + "-----END PRIVATE KEY-----".len();
-        rsa::RsaPrivateKey::from_pkcs8_pem(&dump[start..end]).unwrap()
+        rsa::PrivateKey::from_pkcs8_pem(&dump[start..end]).unwrap()
     };
     for digest in [
         algorithms::DIGEST_SHA256,

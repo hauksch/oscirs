@@ -18,7 +18,7 @@ use rsa::pkcs8::DecodePrivateKey;
 use rsa::pss::{Signature, SigningKey, VerifyingKey};
 use rsa::sha2::Sha256;
 use rsa::signature::{RandomizedSigner, SignatureEncoding, Verifier};
-use rsa::{Oaep, RsaPrivateKey, RsaPublicKey};
+use rsa::{Oaep, PrivateKey, PublicKey};
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -100,9 +100,9 @@ fn first_private_key_pem(name: &str) -> String {
     dump[start..end].to_string()
 }
 
-fn load_key(name: &str) -> RsaPrivateKey {
+fn load_key(name: &str) -> PrivateKey {
     let pem = first_private_key_pem(name);
-    RsaPrivateKey::from_pkcs8_pem(&pem).unwrap_or_else(|e| panic!("bad pkcs8 pem in {name}: {e}"))
+    PrivateKey::from_pkcs8_pem(&pem).unwrap_or_else(|e| panic!("bad pkcs8 pem in {name}: {e}"))
 }
 
 fn parse_kv(output: &str) -> HashMap<String, Vec<u8>> {
@@ -133,7 +133,7 @@ fn java_pss_signature_verifies_in_rust() {
     );
 
     let signer_key = load_key("alice_signature_4096.pem");
-    let public = RsaPublicKey::from(&signer_key);
+    let public = PublicKey::from(&signer_key);
 
     let vk = VerifyingKey::<Sha256>::new(public);
     let signature = Signature::try_from(vectors["pss_signature_b64"].as_slice())
@@ -155,7 +155,7 @@ fn java_oaep_wrap_opens_in_rust() {
     assert_eq!(session_key.len(), 32, "expected an AES-256 session key");
 
     let unwrapped = cipher_key
-        .decrypt(Oaep::new::<Sha256>(), &vectors["wrapped_key_b64"])
+        .decrypt(Oaep::<Sha256>::new(), &vectors["wrapped_key_b64"])
         .expect("BouncyCastle RSA-OAEP wrap must open with rsa::Oaep<Sha256>");
     assert_eq!(
         unwrapped, *session_key,
@@ -171,7 +171,7 @@ fn rust_pss_signature_verifies_in_java() {
     }
     let signer_key = load_key("alice_signature_4096.pem");
     let signature = SigningKey::<Sha256>::new(signer_key)
-        .sign_with_rng(&mut rand_core::OsRng, PAYLOAD)
+        .sign_with_rng(&mut rand::rng(), PAYLOAD)
         .to_vec();
 
     let stdin = format!(
@@ -193,11 +193,11 @@ fn rust_oaep_wrap_opens_in_java() {
         return;
     }
     let cipher_key = load_key("alice_cipher_4096.pem");
-    let public = RsaPublicKey::from(&cipher_key);
+    let public = PublicKey::from(&cipher_key);
     let session_key: [u8; 32] = core::array::from_fn(|i| i as u8 ^ 0xA5);
 
     let wrapped = public
-        .encrypt(&mut rand_core::OsRng, Oaep::new::<Sha256>(), &session_key)
+        .encrypt(&mut rand::rng(), Oaep::<Sha256>::new(), &session_key)
         .expect("rsa OAEP encrypt failed");
 
     let stdin = format!("wrapped_key_b64={}\n", B64.encode(&wrapped));

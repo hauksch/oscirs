@@ -48,7 +48,7 @@ pub trait Decrypter: Send + Sync {
 /// (BouncyCastle's `SHAxxxwithRSAandMGF1` convention, cross-verified
 /// against the Java oracle in M0).
 pub fn sign_rsa(
-    key: &rsa::RsaPrivateKey,
+    key: &rsa::PrivateKey,
     data: &[u8],
     algorithm: &str,
 ) -> Result<Vec<u8>, CryptoError> {
@@ -59,9 +59,7 @@ pub fn sign_rsa(
     macro_rules! pss_sign {
         ($digest:ty) => {{
             let signing_key: SigningKey<$digest> = SigningKey::new(key.clone());
-            signing_key
-                .sign_with_rng(&mut rand_core::OsRng, data)
-                .to_vec()
+            signing_key.sign_with_rng(&mut rand::rng(), data).to_vec()
         }};
     }
     macro_rules! v15_sign {
@@ -87,7 +85,7 @@ pub fn sign_rsa(
 
 /// Verify an RSA signature (PSS or v1.5, hash from the URI).
 pub fn verify_rsa(
-    key: &rsa::RsaPublicKey,
+    key: &rsa::PublicKey,
     data: &[u8],
     signature: &[u8],
     algorithm: &str,
@@ -208,7 +206,7 @@ pub fn wrap_session_key(
     digest_algorithm: &str,
 ) -> Result<Vec<u8>, CryptoError> {
     let public = cert.rsa_public_key()?;
-    let mut rng = rand_core::OsRng;
+    let mut rng = rand::rng();
     match algorithm {
         DEFAULT_KEY_TRANSPORT => {
             // Java: SHA-3 digests are mapped to SHA-256/512 for OAEP
@@ -223,19 +221,19 @@ pub fn wrap_session_key(
                 crate::algorithms::DIGEST_SHA256 => {
                     use rsa::Oaep;
                     public
-                        .encrypt(&mut rng, Oaep::new::<Sha256>(), session_key)
+                        .encrypt(&mut rng, Oaep::<Sha256>::new(), session_key)
                         .map_err(|e| CryptoError::Encryption(e.to_string()))
                 }
                 crate::algorithms::DIGEST_SHA384 => {
                     use rsa::Oaep;
                     public
-                        .encrypt(&mut rng, Oaep::new::<Sha384>(), session_key)
+                        .encrypt(&mut rng, Oaep::<Sha384>::new(), session_key)
                         .map_err(|e| CryptoError::Encryption(e.to_string()))
                 }
                 crate::algorithms::DIGEST_SHA512 => {
                     use rsa::Oaep;
                     public
-                        .encrypt(&mut rng, Oaep::new::<Sha512>(), session_key)
+                        .encrypt(&mut rng, Oaep::<Sha512>::new(), session_key)
                         .map_err(|e| CryptoError::Encryption(e.to_string()))
                 }
                 other => Err(CryptoError::UnsupportedAlgorithm(other.to_string())),
@@ -253,7 +251,7 @@ pub fn wrap_session_key(
 
 /// Unwrap a session key with a private key (Java `Crypto.doRSADecryption`).
 pub fn unwrap_session_key(
-    key: &rsa::RsaPrivateKey,
+    key: &rsa::PrivateKey,
     data: &[u8],
     algorithm: &str,
     mgf_algorithm: Option<&str>,
@@ -279,18 +277,22 @@ pub fn unwrap_session_key(
                 other => return Err(CryptoError::UnsupportedAlgorithm(other.to_string())),
             });
             use rsa::Oaep;
-            let padding = match (digest, mgf_hash) {
-                (crate::algorithms::DIGEST_SHA256, MGF1_SHA256) => Oaep::new::<Sha256>(),
-                (crate::algorithms::DIGEST_SHA384, MGF1_SHA384) => Oaep::new::<Sha384>(),
-                (crate::algorithms::DIGEST_SHA512, MGF1_SHA512) => Oaep::new::<Sha512>(),
-                _ => {
-                    return Err(CryptoError::UnsupportedAlgorithm(format!(
-                        "OAEP {digest} / {mgf_hash}"
-                    )));
-                }
-            };
-            key.decrypt(padding, data)
-                .map_err(|e| CryptoError::Decryption(e.to_string()))
+            // rsa 0.10's Oaep is statically typed per digest, so each
+            // combination unwraps in its own arm.
+            match (digest, mgf_hash) {
+                (crate::algorithms::DIGEST_SHA256, MGF1_SHA256) => key
+                    .decrypt(Oaep::<Sha256>::new(), data)
+                    .map_err(|e| CryptoError::Decryption(e.to_string())),
+                (crate::algorithms::DIGEST_SHA384, MGF1_SHA384) => key
+                    .decrypt(Oaep::<Sha384>::new(), data)
+                    .map_err(|e| CryptoError::Decryption(e.to_string())),
+                (crate::algorithms::DIGEST_SHA512, MGF1_SHA512) => key
+                    .decrypt(Oaep::<Sha512>::new(), data)
+                    .map_err(|e| CryptoError::Decryption(e.to_string())),
+                _ => Err(CryptoError::UnsupportedAlgorithm(format!(
+                    "OAEP {digest} / {mgf_hash}"
+                ))),
+            }
         }
         KEY_TRANSPORT_RSA_1_5 => {
             use rsa::pkcs1v15::Pkcs1v15Encrypt;
@@ -318,7 +320,7 @@ fn first_private_key_pem_str(dump: &str, name: &str) -> Result<String, CryptoErr
 
 /// PEM-key software signer for RSA signature certificates.
 pub struct RsaSigner {
-    key: rsa::RsaPrivateKey,
+    key: rsa::PrivateKey,
     certificate: Certificate,
     preferred: Option<String>,
 }
@@ -329,7 +331,7 @@ impl RsaSigner {
         let dump =
             std::fs::read_to_string(name).map_err(|e| CryptoError::InvalidKey(e.to_string()))?;
         let pem = first_private_key_pem_str(&dump, name)?;
-        let key = rsa::RsaPrivateKey::from_pkcs8_pem(&pem)
+        let key = rsa::PrivateKey::from_pkcs8_pem(&pem)
             .map_err(|e| CryptoError::InvalidKey(e.to_string()))?;
         let mut certs = Certificate::from_pem_bundle(&dump)?;
         let certificate = certs.remove(0);
@@ -340,7 +342,7 @@ impl RsaSigner {
         })
     }
 
-    pub fn private_key(&self) -> &rsa::RsaPrivateKey {
+    pub fn private_key(&self) -> &rsa::PrivateKey {
         &self.key
     }
 
@@ -365,7 +367,7 @@ impl Signer for RsaSigner {
 
 /// PEM-key software decrypter for RSA cipher certificates.
 pub struct RsaDecrypter {
-    key: rsa::RsaPrivateKey,
+    key: rsa::PrivateKey,
     certificate: Certificate,
 }
 
@@ -375,7 +377,7 @@ impl RsaDecrypter {
         let dump =
             std::fs::read_to_string(name).map_err(|e| CryptoError::InvalidKey(e.to_string()))?;
         let pem = first_private_key_pem_str(&dump, name)?;
-        let key = rsa::RsaPrivateKey::from_pkcs8_pem(&pem)
+        let key = rsa::PrivateKey::from_pkcs8_pem(&pem)
             .map_err(|e| CryptoError::InvalidKey(e.to_string()))?;
         let mut certs = Certificate::from_pem_bundle(&dump)?;
         let certificate = certs.remove(0);
