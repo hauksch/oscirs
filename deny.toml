@@ -24,13 +24,6 @@ ignore = [
     # the API surface (OutProcessCard etc.) moves; no safe in-place
     # upgrade exists. (Documented identically in the sibling repos.)
     "RUSTSEC-2026-0543",
-    # RUSTSEC-2023-0071 (Marvin Attack on the RustCrypto `rsa` crate): no
-    # patched release exists, and RSA key transport is what OSCI 1.2
-    # mandates. Exposure is transport-only (partner-chosen ciphertexts for
-    # session-key unwrap); the specification leaves no algorithm choice
-    # here. Accepted with that rationale — revisit when RustCrypto/RSA#626
-    # lands. (Documented identically in the sibling repos.)
-    "RUSTSEC-2023-0071",
     # RUSTSEC-2026-0387 (crypto-bigint timing variability): the fix is a
     # semver bump to 0.7.x that elliptic-curve 0.13 (p256/p384 ECDSA)
     # cannot take yet — upstream-blocked. Exposure is on the ECDSA *verify*

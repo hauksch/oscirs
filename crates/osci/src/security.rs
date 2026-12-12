@@ -21,7 +21,6 @@ use osci_core::xml::c14n::{Canonicalization, canonicalize, digest_bytes};
 use osci_core::xml::parser;
 use osci_core::xml::{Document, Element};
 use osci_crypto::algorithms::{KEY_TRANSPORT_RSA_1_5, SymCipher};
-use osci_crypto::rand_core::OsRng;
 use osci_crypto::software::{Decrypter, verify_rsa};
 use osci_crypto::symcipher::DecryptReader;
 
@@ -620,7 +619,7 @@ fn session_key_with_wraps(
             a if a == osci_crypto::algorithms::KEY_TRANSPORT_RSA_1_5 => {
                 use osci_crypto::rsa::Pkcs1v15Encrypt;
                 public
-                    .encrypt(&mut OsRng, Pkcs1v15Encrypt, &session_key)
+                    .encrypt(&mut rand::rng(), Pkcs1v15Encrypt, &session_key)
                     .map_err(|e| SecurityError::Decrypt(e.to_string()))?
             }
             _ => {
@@ -629,7 +628,7 @@ fn session_key_with_wraps(
                     .digest
                     .as_deref()
                     .unwrap_or(osci_crypto::algorithms::DIGEST_SHA256);
-                wrap_oaep(&public, &session_key, digest, &mut OsRng)?
+                wrap_oaep(&public, &session_key, digest, &mut rand::rng())?
             }
         };
         wraps.push(wrapped);
@@ -640,10 +639,10 @@ fn session_key_with_wraps(
 /// OAEP wrap with MGF1 = the same hash (Java 2.6.x convention), SHA-3
 /// digests mapped to their SHA-2 counterparts.
 fn wrap_oaep(
-    public: &osci_crypto::rsa::RsaPublicKey,
+    public: &osci_crypto::rsa::PublicKey,
     data: &[u8],
     digest_uri: &str,
-    rng: &mut OsRng,
+    rng: &mut impl osci_crypto::rand_core::TryCryptoRng,
 ) -> Result<Vec<u8>, SecurityError> {
     use osci_crypto::rsa::Oaep;
     let digest = match digest_uri {
@@ -653,19 +652,22 @@ fn wrap_oaep(
         }
         uri => uri,
     };
-    let padding = match digest {
-        osci_crypto::algorithms::DIGEST_SHA256 => Oaep::new::<osci_crypto::rsa::sha2::Sha256>(),
-        osci_crypto::algorithms::DIGEST_SHA384 => Oaep::new::<osci_crypto::rsa::sha2::Sha384>(),
-        osci_crypto::algorithms::DIGEST_SHA512 => Oaep::new::<osci_crypto::rsa::sha2::Sha512>(),
-        other => {
-            return Err(SecurityError::Decrypt(format!(
-                "unsupported OAEP digest {other}"
-            )));
-        }
-    };
-    public
-        .encrypt(rng, padding, data)
-        .map_err(|e| SecurityError::Decrypt(e.to_string()))
+    // rsa 0.10's Oaep is statically typed per digest; each combination
+    // wraps in its own arm.
+    match digest {
+        osci_crypto::algorithms::DIGEST_SHA256 => public
+            .encrypt(rng, Oaep::<osci_crypto::rsa::sha2::Sha256>::new(), data)
+            .map_err(|e| SecurityError::Decrypt(e.to_string())),
+        osci_crypto::algorithms::DIGEST_SHA384 => public
+            .encrypt(rng, Oaep::<osci_crypto::rsa::sha2::Sha384>::new(), data)
+            .map_err(|e| SecurityError::Decrypt(e.to_string())),
+        osci_crypto::algorithms::DIGEST_SHA512 => public
+            .encrypt(rng, Oaep::<osci_crypto::rsa::sha2::Sha512>::new(), data)
+            .map_err(|e| SecurityError::Decrypt(e.to_string())),
+        other => Err(SecurityError::Decrypt(format!(
+            "unsupported OAEP digest {other}"
+        ))),
+    }
 }
 
 /// Encrypt one inner ContentContainer for the given recipients (port of
@@ -767,10 +769,10 @@ pub fn encrypt_message_for(
             a if a == osci_crypto::algorithms::KEY_TRANSPORT_RSA_1_5 => {
                 use osci_crypto::rsa::Pkcs1v15Encrypt;
                 public
-                    .encrypt(&mut OsRng, Pkcs1v15Encrypt, &session_key)
+                    .encrypt(&mut rand::rng(), Pkcs1v15Encrypt, &session_key)
                     .map_err(|e| SecurityError::Decrypt(e.to_string()))?
             }
-            _ => wrap_oaep(&public, &session_key, digest, &mut OsRng)?,
+            _ => wrap_oaep(&public, &session_key, digest, &mut rand::rng())?,
         }
     };
 
