@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 osci-crypto = { path = "../osci-crypto" }
-quick-xml = "0.42.0"
+quick-xml = "0.43.0"
 rand = "0.10"
 thiserror = "2"
 
